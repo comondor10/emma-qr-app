@@ -1,260 +1,12 @@
-<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>QR Dinámicos — Planchas y Gestión</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <style>
-    @media print {
-      .no-print { display: none !important; }
-      body { background: #ffffff !important; margin: 0; padding: 0; }
-      .print-sheet {
-        box-shadow: none !important;
-        border: none !important;
-        padding: 8mm !important;
-        width: 100% !important;
-        max-width: 100% !important;
-      }
-      .qr-card-print {
-        break-inside: avoid;
-        page-break-inside: avoid;
-        border: 1px dashed #94a3b8 !important;
-      }
-    }
-  </style>
-</head>
-<body class="bg-slate-100 text-slate-900 min-h-screen pb-24">
-
-  <!-- Barra superior -->
-  <header class="no-print bg-slate-900 text-white sticky top-0 z-30 shadow-md">
-    <div class="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
-      <div>
-        <h1 class="font-bold text-lg leading-tight">QR Dinámicos</h1>
-        <p id="sync-status" class="text-xs text-amber-300">Conectando a Firebase...</p>
-      </div>
-      <button onclick="openConfigModal()" class="text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1.5 rounded-lg transition">
-        Config / Dominio
-      </button>
-    </div>
-
-    <!-- Navegación principal -->
-    <nav class="max-w-4xl mx-auto px-4 flex gap-2 border-t border-slate-800">
-      <button id="tab-sheets" onclick="switchTab('sheets')" class="tab-btn flex-1 py-2.5 text-sm font-semibold border-b-2 border-emerald-400 text-emerald-300">
-        1. Planchas
-      </button>
-      <button id="tab-scan" onclick="switchTab('scan')" class="tab-btn flex-1 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-white">
-        2. Escanear
-      </button>
-      <button id="tab-manage" onclick="switchTab('manage')" class="tab-btn flex-1 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-white">
-        3. Mis QR (<span id="total-count">0</span>)
-      </button>
-    </nav>
-  </header>
-
-  <main class="max-w-4xl mx-auto px-4 pt-5">
-
-    <!-- SECCIÓN 1: GENERADOR DE PLANCHAS -->
-    <section id="view-sheets" class="space-y-5">
-      <div class="no-print bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="font-bold text-base text-slate-800">Crear Plancha de QRs Vírgenes</h2>
-            <p class="text-xs text-slate-500">Se guardan en Firebase y apuntan a tu enlace dinámico para configurar luego.</p>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1">Cantidad de QRs</label>
-            <select id="sheet-qty" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white">
-              <option value="6">6 etiquetas</option>
-              <option value="12" selected>12 etiquetas</option>
-              <option value="18">18 etiquetas</option>
-              <option value="24">24 etiquetas</option>
-              <option value="30">30 etiquetas</option>
-            </select>
-          </div>
-
-          <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1">Prefijo (opcional)</label>
-            <input id="sheet-prefix" type="text" maxlength="6" placeholder="Ej: EQ, M1, CAJA" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm uppercase" />
-          </div>
-
-          <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1">Columnas al imprimir</label>
-            <select id="sheet-cols" onchange="updateGridCols()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white">
-              <option value="2">2 columnas (grandes)</option>
-              <option value="3" selected>3 columnas (estándar)</option>
-              <option value="4">4 columnas (compactas)</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="flex flex-wrap gap-2 pt-1">
-          <button id="btn-generate" onclick="generateSheet()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm px-4 py-2.5 rounded-xl transition">
-            Generar Plancha de QRs Vírgenes
-          </button>
-          <button onclick="window.print()" class="bg-slate-800 hover:bg-slate-900 text-white font-semibold text-sm px-4 py-2.5 rounded-xl transition">
-            Imprimir / Guardar PDF
-          </button>
-        </div>
-      </div>
-
-      <!-- Vista previa de plancha -->
-      <div class="print-sheet bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6">
-        <div class="flex items-center justify-between border-b border-slate-200 pb-3 mb-4">
-          <div>
-            <h3 class="font-bold text-sm text-slate-800">Plancha de Códigos Dinámicos</h3>
-            <p class="text-xs text-slate-500">Base: <span id="active-base-url" class="font-mono"></span></p>
-          </div>
-          <span id="sheet-badge" class="text-xs bg-slate-100 text-slate-700 px-2.5 py-1 rounded-full font-medium">0 códigos</span>
-        </div>
-
-        <div id="sheet-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-3">
-          <div class="col-span-full text-center py-10 text-slate-400 text-sm">
-            Tocá <strong>"Generar Plancha de QRs Vírgenes"</strong> para crear una hoja lista para imprimir.
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- SECCIÓN 2: ESCÁNER Y ACTIVACIÓN -->
-    <section id="view-scan" class="hidden space-y-5">
-      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5 space-y-4">
-        <div class="flex items-center justify-between gap-2">
-          <div>
-            <h2 class="font-bold text-base text-slate-800">Escanear o Seleccionar QR</h2>
-            <p class="text-xs text-slate-500">Escaneá un QR impreso o elegí uno de tus códigos para configurarlo.</p>
-          </div>
-          <button id="btn-camera" onclick="toggleCamera()" class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3.5 py-2 rounded-xl transition">
-            Abrir Cámara
-          </button>
-        </div>
-
-        <div id="qr-reader" class="hidden rounded-xl overflow-hidden border border-slate-200"></div>
-
-        <!-- Búsqueda / selección rápida -->
-        <div class="flex flex-col sm:flex-row gap-2">
-          <input id="manual-code-input" type="text" placeholder="Ingresá código ID (ej: EQ-A1B2)" class="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm uppercase" />
-          <button onclick="loadCodeByInput()" class="bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold px-4 py-2 rounded-xl transition">
-            Cargar ID
-          </button>
-        </div>
-
-        <div id="quick-chips" class="flex flex-wrap gap-1.5 pt-1"></div>
-      </div>
-
-      <!-- Formulario de configuración del QR -->
-      <div id="editor-card" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5 space-y-4">
-        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-          <div>
-            <span class="text-xs uppercase tracking-wider text-slate-400 font-semibold">Código seleccionado</span>
-            <h3 id="edit-qr-id" class="font-mono font-bold text-lg text-slate-900">Ninguno</h3>
-          </div>
-          <span id="edit-qr-status-pill" class="text-xs px-2.5 py-1 rounded-full font-semibold bg-slate-100 text-slate-600">Sin cargar</span>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1">Nombre / Etiqueta interna</label>
-            <input id="edit-label" type="text" placeholder="Ej: Compresor taller / Promo Enero" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-          </div>
-
-          <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1">Tipo de destino</label>
-            <select id="edit-type" onchange="updateDestinationPlaceholder()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white">
-              <option value="url">Enlace web (URL)</option>
-              <option value="whatsapp">WhatsApp directo</option>
-              <option value="text">Tarjeta de texto / info</option>
-            </select>
-          </div>
-        </div>
-
-        <div>
-          <label id="edit-dest-label" class="block text-xs font-semibold text-slate-600 mb-1">URL de destino</label>
-          <textarea id="edit-destination" rows="3" placeholder="https://ejemplo.com" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></textarea>
-          <p id="edit-dest-help" class="text-xs text-slate-400 mt-1">Asegurate de incluir https:// si es una página web.</p>
-        </div>
-
-        <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
-          <label class="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-            <input id="edit-active" type="checkbox" checked class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
-            <span>QR activo (redirige al escanear)</span>
-          </label>
-
-          <button onclick="saveQrConfig()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm px-5 py-2.5 rounded-xl transition">
-            Guardar en Firebase
-          </button>
-        </div>
-      </div>
-    </section>
-
-    <!-- SECCIÓN 3: ADMINISTRACIÓN DE MIS QR -->
-    <section id="view-manage" class="hidden space-y-4">
-      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex gap-1.5">
-          <button onclick="setFilter('all')" data-filter="all" class="filter-btn text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-900 text-white">Todos</button>
-          <button onclick="setFilter('active')" data-filter="active" class="filter-btn text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700">Activos</button>
-          <button onclick="setFilter('unassigned')" data-filter="unassigned" class="filter-btn text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700">Vírgenes</button>
-          <button onclick="setFilter('paused')" data-filter="paused" class="filter-btn text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700">Pausados</button>
-        </div>
-        <input id="search-qr" oninput="renderManageList()" type="text" placeholder="Buscar por ID o nombre..." class="rounded-xl border border-slate-300 px-3 py-1.5 text-sm w-full sm:w-56" />
-      </div>
-
-      <div id="manage-list" class="space-y-3"></div>
-    </section>
-
-  </main>
-
-  <!-- Modal de Configuración (Firebase + Dominio) -->
-  <div id="config-modal" class="no-print fixed inset-0 bg-slate-950/60 hidden items-center justify-center p-4 z-50">
-    <div class="bg-white rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto">
-      <div class="flex items-center justify-between">
-        <h3 class="font-bold text-base text-slate-900">Configuración de Firebase y Dominio</h3>
-        <button onclick="closeConfigModal()" class="text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
-      </div>
-
-      <div>
-        <label class="block text-xs font-semibold text-slate-600 mb-1">URL Base de tus QRs (ej. tu app en Vercel)</label>
-        <input id="cfg-base-url" type="text" placeholder="https://tu-app.vercel.app/q/" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono" />
-        <p class="text-xs text-slate-400 mt-1">Debe terminar en <code>/q/</code>. Si lo dejás vacío, usa el dominio actual + <code>/q/</code>.</p>
-      </div>
-
-      <div>
-        <label class="block text-xs font-semibold text-slate-600 mb-1">Objeto <code>firebaseConfig</code> de tu consola Firebase</label>
-        <textarea id="cfg-firebase-json" rows="7" placeholder='{
-  "apiKey": "...",
-  "authDomain": "...",
-  "projectId": "...",
-  "storageBucket": "...",
-  "messagingSenderId": "...",
-  "appId": "..."
-}' class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono"></textarea>
-        <p class="text-xs text-slate-400 mt-1">Podés pegar el JSON válido (con comillas dobles en las claves y valores).</p>
-      </div>
-
-      <div class="flex justify-end gap-2 pt-2">
-        <button onclick="closeConfigModal()" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100">Cancelar</button>
-        <button onclick="saveConfigFromModal()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">Guardar y Conectar</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Toast de aviso -->
-  <div id="toast" class="no-print fixed bottom-5 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-lg opacity-0 pointer-events-none transition-opacity z-50"></div>
-
-  <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-    import {
-      getFirestore, collection, doc, setDoc, updateDoc, deleteDoc,
-      onSnapshot, writeBatch, query, orderBy
-    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-
-    const STORAGE_CFG_KEY = "qr_dinamicos_firebase_cfg_v1";
-    const STORAGE_URL_KEY = "qr_dinamicos_base_url_v1";
+    const BASE_QR_URL = "https://TU-DOMINIO.vercel.app/q/";
+    const FIREBASE_CONFIG = {
+      apiKey: "TU_API_KEY",
+      authDomain: "emma-nfc-y-qr.firebaseapp.com",
+      projectId: "emma-nfc-y-qr",
+      storageBucket: "TU_STORAGE_BUCKET",
+      messagingSenderId: "173581875343",
+      appId: "TU_APP_ID"
+    };
 
     let db = null;
     let unsubscribe = null;
@@ -276,31 +28,20 @@
     }
 
     function getBaseUrl() {
-      const saved = localStorage.getItem(STORAGE_URL_KEY)?.trim();
-      if (saved) {
-        return saved.endsWith("/") ? saved : saved + "/";
-      }
-      return `${window.location.origin}/q/`;
+      const clean = BASE_QR_URL.trim();
+      return clean.endsWith("/") ? clean : clean + "/";
     }
 
     function refreshBaseUrlDisplay() {
       document.getElementById("active-base-url").textContent = getBaseUrl() + "ID";
     }
 
-    function initFirebaseFromStorage() {
+    function initApp() {
       refreshBaseUrlDisplay();
-      const raw = localStorage.getItem(STORAGE_CFG_KEY);
       const statusEl = document.getElementById("sync-status");
 
-      if (!raw) {
-        statusEl.textContent = "Falta configurar Firebase (tocá Config)";
-        statusEl.className = "text-xs text-amber-300";
-        return;
-      }
-
       try {
-        const parsed = JSON.parse(raw);
-        const app = initializeApp(parsed);
+        const app = getApps().length ? getApps()[0] : initializeApp(FIREBASE_CONFIG);
         db = getFirestore(app);
         statusEl.textContent = "Conectado a Firebase Firestore";
         statusEl.className = "text-xs text-emerald-300";
@@ -320,16 +61,15 @@
           console.error(err);
           statusEl.textContent = "Error leyendo Firestore";
           statusEl.className = "text-xs text-rose-300";
-          showToast("Revisá las reglas de Firestore o tu firebaseConfig", true);
+          showToast("Revisá las reglas de Firestore o los datos de Firebase", true);
         });
       } catch (e) {
         console.error(e);
-        statusEl.textContent = "Configuración de Firebase inválida";
+        statusEl.textContent = "Error de configuración Firebase";
         statusEl.className = "text-xs text-rose-300";
       }
     }
 
-    // Pestañas
     window.switchTab = function(tab) {
       ["sheets", "scan", "manage"].forEach(t => {
         document.getElementById(`view-${t}`).classList.toggle("hidden", t !== tab);
@@ -362,11 +102,9 @@
       return out;
     }
 
-    // Generar plancha y guardar en Firestore
     window.generateSheet = async function() {
       if (!db) {
-        showToast("Primero configurá Firebase en 'Config / Dominio'", true);
-        openConfigModal();
+        showToast("Todavía no conectó a Firestore", true);
         return;
       }
 
@@ -427,4 +165,272 @@
       const baseUrl = getBaseUrl();
       currentSheetCodes.forEach((item, idx) => {
         const card = document.createElement("div");
-        card.className
+        card.className = "qr-card-print border border-slate-200 rounded-xl p-3 flex flex-col items-center text-center bg-white";
+
+        const qrBox = document.createElement("div");
+        qrBox.className = "my-1";
+
+        const fullUrl = `${baseUrl}${item.id}`;
+        new QRCode(qrBox, {
+          text: fullUrl,
+          width: 112,
+          height: 112,
+          correctLevel: QRCode.CorrectLevel.M
+        });
+
+        const codeEl = document.createElement("div");
+        codeEl.className = "font-mono font-bold text-xs text-slate-800 mt-1";
+        codeEl.textContent = item.id;
+
+        const hintEl = document.createElement("div");
+        hintEl.className = "text-[10px] text-slate-400";
+        hintEl.textContent = `#${idx + 1} · Dinámico`;
+
+        card.appendChild(qrBox);
+        card.appendChild(codeEl);
+        card.appendChild(hintEl);
+        grid.appendChild(card);
+      });
+    }
+
+    window.toggleCamera = async function() {
+      if (cameraRunning) {
+        await stopCamera();
+        return;
+      }
+      const readerDiv = document.getElementById("qr-reader");
+      readerDiv.classList.remove("hidden");
+      html5QrScanner = new Html5Qrcode("qr-reader");
+      try {
+        await html5QrScanner.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 220, height: 220 } },
+          (decodedText) => {
+            const match = decodedText.match(/\/q\/([A-Za-z0-9_-]+)/i);
+            const code = match ? match[1].toUpperCase() : decodedText.trim().toUpperCase();
+            stopCamera();
+            selectQrForEdit(code);
+          },
+          () => {}
+        );
+        cameraRunning = true;
+        document.getElementById("btn-camera").textContent = "Cerrar Cámara";
+      } catch (e) {
+        readerDiv.classList.add("hidden");
+        showToast("No se pudo abrir la cámara. Revisá permisos del navegador.", true);
+      }
+    };
+
+    async function stopCamera() {
+      if (html5QrScanner && cameraRunning) {
+        try {
+          await html5QrScanner.stop();
+          await html5QrScanner.clear();
+        } catch (e) {}
+      }
+      cameraRunning = false;
+      document.getElementById("qr-reader").classList.add("hidden");
+      document.getElementById("btn-camera").textContent = "Abrir Cámara";
+    }
+
+    function renderQuickChips() {
+      const container = document.getElementById("quick-chips");
+      container.innerHTML = "";
+      allQrs.slice(0, 10).forEach(item => {
+        const chip = document.createElement("button");
+        chip.textContent = item.id;
+        chip.onclick = () => selectQrForEdit(item.id);
+        chip.className = `text-xs font-mono px-2.5 py-1 rounded-lg border transition ${
+          item.status === "unassigned"
+            ? "bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100"
+            : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+        }`;
+        container.appendChild(chip);
+      });
+    }
+
+    window.loadCodeByInput = function() {
+      const val = document.getElementById("manual-code-input").value.trim().toUpperCase();
+      if (!val) return;
+      selectQrForEdit(val);
+    };
+
+    window.selectQrForEdit = function(code) {
+      selectedQrId = code.toUpperCase();
+      switchTab("scan");
+      const found = allQrs.find(q => q.id === selectedQrId);
+      if (found) {
+        fillEditor(found);
+      } else {
+        fillEditor({
+          id: selectedQrId,
+          label: `Etiqueta ${selectedQrId}`,
+          type: "url",
+          destination: "",
+          status: "unassigned"
+        });
+      }
+    };
+
+    function fillEditor(item) {
+      document.getElementById("edit-qr-id").textContent = item.id;
+      document.getElementById("edit-label").value = item.label || "";
+      document.getElementById("edit-type").value = item.type || "url";
+      document.getElementById("edit-destination").value = item.destination || "";
+      document.getElementById("edit-active").checked = item.status !== "paused";
+
+      const pill = document.getElementById("edit-qr-status-pill");
+      if (item.status === "active") {
+        pill.textContent = "Activo";
+        pill.className = "text-xs px-2.5 py-1 rounded-full font-semibold bg-emerald-100 text-emerald-800";
+      } else if (item.status === "paused") {
+        pill.textContent = "Pausado";
+        pill.className = "text-xs px-2.5 py-1 rounded-full font-semibold bg-rose-100 text-rose-800";
+      } else {
+        pill.textContent = "Virgen / Sin configurar";
+        pill.className = "text-xs px-2.5 py-1 rounded-full font-semibold bg-amber-100 text-amber-800";
+      }
+      updateDestinationPlaceholder();
+    }
+
+    window.updateDestinationPlaceholder = function() {
+      const type = document.getElementById("edit-type").value;
+      const label = document.getElementById("edit-dest-label");
+      const input = document.getElementById("edit-destination");
+      const help = document.getElementById("edit-dest-help");
+
+      if (type === "whatsapp") {
+        label.textContent = "Número de WhatsApp (con código de país, sin + ni espacios)";
+        input.placeholder = "5492910000000";
+        help.textContent = "Al escanear se abrirá un chat directo de WhatsApp a ese número.";
+      } else if (type === "text") {
+        label.textContent = "Texto o información a mostrar";
+        input.placeholder = "Escribí acá la nota, instrucciones o datos...";
+        help.textContent = "Se mostrará una tarjeta limpia con este texto al escanear.";
+      } else {
+        label.textContent = "URL de destino";
+        input.placeholder = "https://ejemplo.com";
+        help.textContent = "Asegurate de incluir https:// si es un enlace externo.";
+      }
+    };
+
+    window.saveQrConfig = async function() {
+      if (!db) {
+        showToast("Todavía no conectó a Firestore", true);
+        return;
+      }
+      if (!selectedQrId) {
+        showToast("Seleccioná o escaneá un código primero", true);
+        return;
+      }
+
+      const label = document.getElementById("edit-label").value.trim() || `Etiqueta ${selectedQrId}`;
+      const type = document.getElementById("edit-type").value;
+      let destination = document.getElementById("edit-destination").value.trim();
+      const isActive = document.getElementById("edit-active").checked;
+
+      if (type === "url" && destination && !/^https?:\/\//i.test(destination)) {
+        destination = "https://" + destination;
+      }
+      if (type === "whatsapp" && destination) {
+        const digits = destination.replace(/\D/g, "");
+        destination = `https://wa.me/${digits}`;
+      }
+
+      let status = "unassigned";
+      if (destination) {
+        status = isActive ? "active" : "paused";
+      }
+
+      try {
+        await setDoc(doc(db, "qr_codes", selectedQrId), {
+          label,
+          type: type === "whatsapp" ? "url" : type,
+          destination,
+          status
+        }, { merge: true });
+        showToast(`Guardado ${selectedQrId} en Firebase`);
+      } catch (e) {
+        console.error(e);
+        showToast("Error al guardar en Firebase", true);
+      }
+    };
+
+    window.setFilter = function(f) {
+      currentFilter = f;
+      document.querySelectorAll(".filter-btn").forEach(btn => {
+        const active = btn.dataset.filter === f;
+        btn.className = `filter-btn text-xs font-semibold px-3 py-1.5 rounded-lg ${
+          active ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700"
+        }`;
+      });
+      renderManageList();
+    };
+
+    window.renderManageList = function() {
+      const list = document.getElementById("manage-list");
+      const term = (document.getElementById("search-qr")?.value || "").trim().toLowerCase();
+      list.innerHTML = "";
+
+      const filtered = allQrs.filter(item => {
+        const matchesFilter = currentFilter === "all" || item.status === currentFilter;
+        const matchesTerm = !term || item.id.toLowerCase().includes(term) || (item.label || "").toLowerCase().includes(term);
+        return matchesFilter && matchesTerm;
+      });
+
+      if (!filtered.length) {
+        list.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-400 text-sm">No hay códigos para mostrar.</div>`;
+        return;
+      }
+
+      const baseUrl = getBaseUrl();
+      filtered.forEach(item => {
+        const card = document.createElement("div");
+        card.className = "bg-white rounded-2xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3";
+
+        const badgeMap = {
+          active: `<span class="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">Activo</span>`,
+          paused: `<span class="text-xs px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-semibold">Pausado</span>`,
+          unassigned: `<span class="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">Virgen</span>`
+        };
+
+        card.innerHTML = `
+          <div class="space-y-1 min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="font-mono font-bold text-sm text-slate-900">${item.id}</span>
+              ${badgeMap[item.status] || badgeMap.unassigned}
+              <span class="text-xs text-slate-500">Escaneos: <strong>${item.scans || 0}</strong></span>
+            </div>
+            <div class="text-sm font-medium text-slate-800 truncate">${item.label || "Sin nombre"}</div>
+            <div class="text-xs text-slate-400 truncate">${item.destination || baseUrl + item.id}</div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button onclick="selectQrForEdit('${item.id}')" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Editar</button>
+            <button onclick="togglePause('${item.id}', '${item.status}')" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">
+              ${item.status === "paused" ? "Activar" : "Pausar"}
+            </button>
+            <button onclick="removeQr('${item.id}')" class="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold">Borrar</button>
+          </div>
+        `;
+        list.appendChild(card);
+      });
+    };
+
+    window.togglePause = async function(id, currentStatus) {
+      if (!db) return;
+      const nextStatus = currentStatus === "paused" ? "active" : "paused";
+      await updateDoc(doc(db, "qr_codes", id), { status: nextStatus });
+      showToast(`${id}: ${nextStatus === "active" ? "activado" : "pausado"}`);
+    };
+
+    window.removeQr = async function(id) {
+      if (!db) return;
+      await deleteDoc(doc(db, "qr_codes", id));
+      showToast(`Eliminado ${id}`);
+    };
+
+    window.openConfigModal = function() {
+      showToast(`Dominio activo: ${getBaseUrl()}`);
+    };
+
+    initApp();
