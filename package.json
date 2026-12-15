@@ -1,0 +1,7 @@
+{
+  "name": "qr-dinamicos-firebase",
+  "version": "1.0.0",
+  "dependencies": {
+    "firebase": "^10.14.1"
+  }
+}
