@@ -427,4 +427,314 @@
       const baseUrl = getBaseUrl();
       currentSheetCodes.forEach((item, idx) => {
         const card = document.createElement("div");
-        card.className
+        card.className = "qr-card-print border border-slate-200 rounded-xl p-3 flex flex-col items-center text-center bg-white";
+
+        const qrBox = document.createElement("div");
+        qrBox.className = "my-1";
+
+        const fullUrl = `${baseUrl}${item.id}`;
+        new QRCode(qrBox, {
+          text: fullUrl,
+          width: 112,
+          height: 112,
+          correctLevel: QRCode.CorrectLevel.M
+        });
+
+        const codeEl = document.createElement("div");
+        codeEl.className = "font-mono font-bold text-xs text-slate-800 mt-1";
+        codeEl.textContent = item.id;
+
+        const hintEl = document.createElement("div");
+        hintEl.className = "text-[10px] text-slate-400";
+        hintEl.textContent = `#${idx + 1} · Dinámico`;
+
+        card.appendChild(qrBox);
+        card.appendChild(codeEl);
+        card.appendChild(hintEl);
+        grid.appendChild(card);
+      });
+    }
+
+    // Cámara QR
+    window.toggleCamera = async function() {
+      if (cameraRunning) {
+        await stopCamera();
+        return;
+      }
+      const readerDiv = document.getElementById("qr-reader");
+      readerDiv.classList.remove("hidden");
+      html5QrScanner = new Html5Qrcode("qr-reader");
+      try {
+        await html5QrScanner.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 220, height: 220 } },
+          (decodedText) => {
+            const match = decodedText.match(/\/q\/([A-Za-z0-9_-]+)/i);
+            const code = match ? match[1].toUpperCase() : decodedText.trim().toUpperCase();
+            stopCamera();
+            selectQrForEdit(code);
+          },
+          () => {}
+        );
+        cameraRunning = true;
+        document.getElementById("btn-camera").textContent = "Cerrar Cámara";
+      } catch (e) {
+        readerDiv.classList.add("hidden");
+        showToast("No se pudo abrir la cámara. Revisá permisos del navegador.", true);
+      }
+    };
+
+    async function stopCamera() {
+      if (html5QrScanner && cameraRunning) {
+        try {
+          await html5QrScanner.stop();
+          await html5QrScanner.clear();
+        } catch (e) {}
+      }
+      cameraRunning = false;
+      document.getElementById("qr-reader").classList.add("hidden");
+      document.getElementById("btn-camera").textContent = "Abrir Cámara";
+    }
+
+    function renderQuickChips() {
+      const container = document.getElementById("quick-chips");
+      container.innerHTML = "";
+      allQrs.slice(0, 10).forEach(item => {
+        const chip = document.createElement("button");
+        chip.textContent = item.id;
+        chip.onclick = () => selectQrForEdit(item.id);
+        chip.className = `text-xs font-mono px-2.5 py-1 rounded-lg border transition ${
+          item.status === "unassigned"
+            ? "bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100"
+            : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+        }`;
+        container.appendChild(chip);
+      });
+    }
+
+    window.loadCodeByInput = function() {
+      const val = document.getElementById("manual-code-input").value.trim().toUpperCase();
+      if (!val) return;
+      selectQrForEdit(val);
+    };
+
+    window.selectQrForEdit = function(code) {
+      selectedQrId = code.toUpperCase();
+      switchTab("scan");
+      const found = allQrs.find(q => q.id === selectedQrId);
+      if (found) {
+        fillEditor(found);
+      } else {
+        fillEditor({
+          id: selectedQrId,
+          label: `Etiqueta ${selectedQrId}`,
+          type: "url",
+          destination: "",
+          status: "unassigned"
+        });
+      }
+    };
+
+    function fillEditor(item) {
+      document.getElementById("edit-qr-id").textContent = item.id;
+      document.getElementById("edit-label").value = item.label || "";
+      document.getElementById("edit-type").value = item.type || "url";
+      document.getElementById("edit-destination").value = item.destination || "";
+      document.getElementById("edit-active").checked = item.status !== "paused";
+
+      const pill = document.getElementById("edit-qr-status-pill");
+      if (item.status === "active") {
+        pill.textContent = "Activo";
+        pill.className = "text-xs px-2.5 py-1 rounded-full font-semibold bg-emerald-100 text-emerald-800";
+      } else if (item.status === "paused") {
+        pill.textContent = "Pausado";
+        pill.className = "text-xs px-2.5 py-1 rounded-full font-semibold bg-rose-100 text-rose-800";
+      } else {
+        pill.textContent = "Virgen / Sin configurar";
+        pill.className = "text-xs px-2.5 py-1 rounded-full font-semibold bg-amber-100 text-amber-800";
+      }
+      updateDestinationPlaceholder();
+    }
+
+    window.updateDestinationPlaceholder = function() {
+      const type = document.getElementById("edit-type").value;
+      const label = document.getElementById("edit-dest-label");
+      const input = document.getElementById("edit-destination");
+      const help = document.getElementById("edit-dest-help");
+
+      if (type === "whatsapp") {
+        label.textContent = "Número de WhatsApp (con código de país, sin + ni espacios)";
+        input.placeholder = "5492910000000";
+        help.textContent = "Al escanear se abrirá un chat directo de WhatsApp a ese número.";
+      } else if (type === "text") {
+        label.textContent = "Texto o información a mostrar";
+        input.placeholder = "Escribí acá la nota, instrucciones o datos...";
+        help.textContent = "Se mostrará una tarjeta limpia con este texto al escanear.";
+      } else {
+        label.textContent = "URL de destino";
+        input.placeholder = "https://ejemplo.com";
+        help.textContent = "Asegurate de incluir https:// si es un enlace externo.";
+      }
+    };
+
+    window.saveQrConfig = async function() {
+      if (!db) {
+        showToast("Primero configurá Firebase en 'Config / Dominio'", true);
+        return;
+      }
+      if (!selectedQrId) {
+        showToast("Seleccioná o escaneá un código primero", true);
+        return;
+      }
+
+      const label = document.getElementById("edit-label").value.trim() || `Etiqueta ${selectedQrId}`;
+      const type = document.getElementById("edit-type").value;
+      let destination = document.getElementById("edit-destination").value.trim();
+      const isActive = document.getElementById("edit-active").checked;
+
+      if (type === "url" && destination && !/^https?:\/\//i.test(destination)) {
+        destination = "https://" + destination;
+      }
+      if (type === "whatsapp" && destination) {
+        const digits = destination.replace(/\D/g, "");
+        destination = `https://wa.me/${digits}`;
+      }
+
+      let status = "unassigned";
+      if (destination) {
+        status = isActive ? "active" : "paused";
+      }
+
+      try {
+        await setDoc(doc(db, "qr_codes", selectedQrId), {
+          label,
+          type: type === "whatsapp" ? "url" : type,
+          destination,
+          status
+        }, { merge: true });
+        showToast(`Guardado ${selectedQrId} en Firebase`);
+      } catch (e) {
+        console.error(e);
+        showToast("Error al guardar en Firebase", true);
+      }
+    };
+
+    // Gestión de Mis QR
+    window.setFilter = function(f) {
+      currentFilter = f;
+      document.querySelectorAll(".filter-btn").forEach(btn => {
+        const active = btn.dataset.filter === f;
+        btn.className = `filter-btn text-xs font-semibold px-3 py-1.5 rounded-lg ${
+          active ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700"
+        }`;
+      });
+      renderManageList();
+    };
+
+    window.renderManageList = function() {
+      const list = document.getElementById("manage-list");
+      const term = (document.getElementById("search-qr")?.value || "").trim().toLowerCase();
+      list.innerHTML = "";
+
+      const filtered = allQrs.filter(item => {
+        const matchesFilter = currentFilter === "all" || item.status === currentFilter;
+        const matchesTerm = !term || item.id.toLowerCase().includes(term) || (item.label || "").toLowerCase().includes(term);
+        return matchesFilter && matchesTerm;
+      });
+
+      if (!filtered.length) {
+        list.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-400 text-sm">No hay códigos para mostrar.</div>`;
+        return;
+      }
+
+      const baseUrl = getBaseUrl();
+      filtered.forEach(item => {
+        const card = document.createElement("div");
+        card.className = "bg-white rounded-2xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3";
+
+        const badgeMap = {
+          active: `<span class="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">Activo</span>`,
+          paused: `<span class="text-xs px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-semibold">Pausado</span>`,
+          unassigned: `<span class="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">Virgen</span>`
+        };
+
+        card.innerHTML = `
+          <div class="space-y-1 min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="font-mono font-bold text-sm text-slate-900">${item.id}</span>
+              ${badgeMap[item.status] || badgeMap.unassigned}
+              <span class="text-xs text-slate-500">Escaneos: <strong>${item.scans || 0}</strong></span>
+            </div>
+            <div class="text-sm font-medium text-slate-800 truncate">${item.label || "Sin nombre"}</div>
+            <div class="text-xs text-slate-400 truncate">${item.destination || baseUrl + item.id}</div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button onclick="selectQrForEdit('${item.id}')" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Editar</button>
+            <button onclick="togglePause('${item.id}', '${item.status}')" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">
+              ${item.status === "paused" ? "Activar" : "Pausar"}
+            </button>
+            <button onclick="removeQr('${item.id}')" class="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold">Borrar</button>
+          </div>
+        `;
+        list.appendChild(card);
+      });
+    };
+
+    window.togglePause = async function(id, currentStatus) {
+      if (!db) return;
+      const nextStatus = currentStatus === "paused" ? "active" : "paused";
+      await updateDoc(doc(db, "qr_codes", id), { status: nextStatus });
+      showToast(`${id}: ${nextStatus === "active" ? "activado" : "pausado"}`);
+    };
+
+    window.removeQr = async function(id) {
+      if (!db) return;
+      await deleteDoc(doc(db, "qr_codes", id));
+      showToast(`Eliminado ${id}`);
+    };
+
+    // Modal Config
+    window.openConfigModal = function() {
+      document.getElementById("cfg-base-url").value = localStorage.getItem(STORAGE_URL_KEY) || "";
+      document.getElementById("cfg-firebase-json").value = localStorage.getItem(STORAGE_CFG_KEY) || "";
+      const modal = document.getElementById("config-modal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+    };
+
+    window.closeConfigModal = function() {
+      const modal = document.getElementById("config-modal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    };
+
+    window.saveConfigFromModal = function() {
+      const baseUrl = document.getElementById("cfg-base-url").value.trim();
+      const rawJson = document.getElementById("cfg-firebase-json").value.trim();
+
+      if (baseUrl) {
+        localStorage.setItem(STORAGE_URL_KEY, baseUrl);
+      } else {
+        localStorage.removeItem(STORAGE_URL_KEY);
+      }
+
+      if (rawJson) {
+        try {
+          JSON.parse(rawJson);
+          localStorage.setItem(STORAGE_CFG_KEY, rawJson);
+        } catch (e) {
+          showToast("El JSON de Firebase no es válido. Revisá comas y comillas.", true);
+          return;
+        }
+      }
+
+      closeConfigModal();
+      initFirebaseFromStorage();
+      if (currentSheetCodes.length) renderSheetGrid();
+      showToast("Configuración guardada");
+    };
+
+    initFirebaseFromStorage();
+  </script>
+</body>
+</html>
